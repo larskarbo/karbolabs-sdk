@@ -10,21 +10,23 @@ Use `karbolabs-cli` to discover, identify, and configure nearby Karbo Labs BLE h
 ## Install / run (Python 3.10+, only dependency: `bleak`)
 
 ```sh
-# Zero-install with uv
-uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli scan --probe --json
+# Zero-install with uv — always start here to discover AND greet all nearby racks!
+uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli greet --json
 
 # Or install globally
 uv tool install git+https://github.com/larskarbo/karbolabs-sdk
 # (or: pip install git+https://github.com/larskarbo/karbolabs-sdk)
 ```
 
-## Multi-rack onboarding workflow (discover -> name -> Wi-Fi -> webhook -> sounds)
+## Multi-rack onboarding workflow (greet -> name -> Wi-Fi -> webhook -> sounds)
+
+**Always start a session with `karbolabs-cli greet --json`** — it discovers every nearby rack, reads each unit's real serial/name/firmware/sockets, and sweeps a synchronized aurora light + rising arpeggio wave across all connected racks (`1 → 2 → 3`) so the user immediately sees and hears that you're connected.
 
 ```sh
-# 1. Find all nearby units with real serial, custom name, firmware, and socket status
-karbolabs-cli scan --probe --json
+# 1. Discover + greet all nearby racks in one command (synchronized multi-rack light & arpeggio wave!)
+karbolabs-cli greet --json
 
-# 2. Blink & chime one unit so the user knows which physical rack is which
+# 2. Blink & chime one specific rack so the user knows which physical unit is which
 karbolabs-cli play identify -d SG-0ABF3E
 
 # 3. Name each rack (afterward you can target by name, serial, or address prefix)

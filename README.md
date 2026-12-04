@@ -14,8 +14,8 @@ Includes:
 Requires Python 3.10+ (only dependency: `bleak`).
 
 ```sh
-# Zero-install with uv
-uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli scan --probe
+# Zero-install with uv (discovers all nearby racks + plays a synchronized light & arpeggio greeting!)
+uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli greet
 
 # Or install the `karbolabs-cli` command globally
 uv tool install git+https://github.com/larskarbo/karbolabs-sdk
@@ -27,7 +27,10 @@ pip install git+https://github.com/larskarbo/karbolabs-sdk
 ## Common usage
 
 ```sh
-# Find all nearby Karbo Labs devices (--probe reads serial, custom name, fw, and socket status)
+# Discover all nearby racks and sweep a synchronized light + rising arpeggio wave across them (1 -> 2 -> 3)
+karbolabs-cli greet
+
+# Silent discovery (--probe reads serial, custom name, fw, and socket status)
 karbolabs-cli scan --probe
 
 # Physically blink + chime a rack, then give it a name
@@ -127,7 +130,8 @@ asyncio.run(main())
 
 | Command | What it does |
 |---|---|
-| `scan [--probe]` | Discover nearby Karbo Labs BLE devices (`--probe` reads serial, custom name, firmware, and socket status) |
+| `greet` (`hi`) | Discover all nearby racks and sweep a synchronized aurora light + rising arpeggio wave across them |
+| `scan [--probe]` | Silently discover nearby Karbo Labs BLE devices (`--probe` reads serial, custom name, fw, and sockets) |
 | `info` | Show identity, firmware version, capabilities, and socket summary (`--all` supported) |
 | `status [--strength]` | Show present/missing sockets and optional 0–255 sensor strengths (`--all` supported) |
 | `wifi scan \| status \| set \| clear` | Scan 2.4 GHz Wi-Fi and configure on-device Wi-Fi credentials (`--all` supported) |

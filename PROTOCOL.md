@@ -93,7 +93,7 @@ stops advertising while it is connected.
 | Method | Params | Result |
 |---|---|---|
 | `hello` | – | `{proto, product, productId, model, hw, fw, fwBuild, serial, name, caps[]}` plus product fields |
-| `identify` | – | `{}`. The device flashes for about 2 s and plays a soft three-note chime (fw 1.4.1+; earlier, a clashing triple chirp) |
+| `identify` | optional `{wave, index?, count?, delayMs?}` | `{}`. With no params: flashes for ~2 s and plays a soft three-note chime. With `wave: true` (fw 1.5.12+, `caps` includes `greet`): sweeps a synchronized aurora comet + ascending pentatonic arpeggio across `count` racks (480 ms per rack, starting after `delayMs`), finishing with a unified multi-rack Gmaj9 chord bloom |
 | `settings.get` | – | the full settings object |
 | `settings.set` | any subset of the settings object | the full settings object after the change |
 | `reboot` | – | `{}`; the device restarts about 300 ms later |
@@ -106,7 +106,7 @@ stops advertising while it is connected.
 slider moves) and writes them to flash 1.5 s after the last change, so apps
 send every slider tick without wearing out the flash.
 
-`caps` lists optional features: `identify`, `ota`, `sound`, `leds`, `wifi`, `webhook`.
+`caps` lists optional features: `identify`, `greet`, `ota`, `sound`, `leds`, `wifi`, `webhook`.
 
 ### Wi-Fi & HTTP webhooks (fw 1.5.12+, `caps` includes `wifi`, `webhook`)
 

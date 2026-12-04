@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "karbolabs-cli"
-version = "0.3.0"
+version = "0.4.0"
 description = "Control Karbo Labs hardware (Socket Guardian, Bit Guardian) over BLE — for humans, scripts, and AI agents."
 readme = "README.md"
 license = { text = "MIT" }

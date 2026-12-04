@@ -11,8 +11,8 @@ Everything here is intentionally tiny and readable so you can either run `karbol
 Single dependency (`bleak`), Python 3.10+, works on **macOS, Windows, and Linux**:
 
 ```sh
-# Zero-install (recommended if `uv` is available)
-uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli scan --probe --json
+# Zero-install (recommended if `uv` is available) — discovers all racks AND plays a synchronized greeting wave!
+uvx --from git+https://github.com/larskarbo/karbolabs-sdk karbolabs-cli greet --json
 
 # Or install the `karbolabs-cli` command globally
 uv tool install git+https://github.com/larskarbo/karbolabs-sdk
@@ -23,19 +23,20 @@ Always pass `--json` when parsing output programmatically (global flags `-d`, `-
 
 ## Good to know up front
 
+- **Always start with `karbolabs-cli greet --json`:** Instead of a silent scan, start every session with `greet` (alias: `hi`). In one command it discovers every nearby rack, reads each unit's real `serial`, custom `name`, firmware, capabilities, and socket status — **and** sweeps a synchronized aurora light & rising pentatonic arpeggio wave across all connected racks (`1 → 2 → 3`) ending in a unified chord bloom. The user gets instant visual + audio confirmation that you found all their hardware (and sees the wave order `1/3`, `2/3`, `3/3` matching your JSON output!).
 - **BLE for setup, Wi-Fi for production:** Up to 3 BLE apps/CLIs can connect at once (safe alongside the iOS/Android Karbo Labs app). Once you configure Wi-Fi + webhook on the rack, it connects to 2.4 GHz Wi-Fi on its own and POSTs directly to your HTTPS/HTTP endpoint with zero cloud middleman.
 - **2.4 GHz Wi-Fi only:** Socket Guardian uses an ESP32-C3 (2.4 GHz Wi-Fi only — 5 GHz-only SSIDs won't appear in `wifi scan`).
-- **BLE names:** Every rack advertises the generic BLE name `"Socket Guardian"` (never the user's custom name). Always start with `scan --probe --json` to read each unit's real `serial`, custom `name`, firmware version, and socket status.
-- **Capabilities check:** `info --json` reports `hello.caps` (look for `"wifi"` and `"webhook"` on fw 1.5.12+). If an older rack doesn't have `"wifi"` yet, you can still stream events over BLE via `karbolabs-cli watch --all --webhook ...` or update firmware with `karbolabs-cli ota`.
+- **BLE names:** Every rack advertises the generic BLE name `"Socket Guardian"` (never the user's custom name). `greet --json` and `scan --probe --json` connect briefly to read real serials and custom names.
+- **Capabilities check:** `greet --json` and `info --json` report `caps` (look for `"wifi"`, `"webhook"`, `"greet"` on fw 1.5.12+). If an older rack doesn't have `"wifi"` yet, you can still stream events over BLE via `karbolabs-cli watch --all --webhook ...` or update firmware with `karbolabs-cli ota`.
 - **Safe partial updates:** `settings set` and `webhook set` only patch the fields you pass and never clobber unrelated settings. Passwords and webhook auth tokens are write-only (never echoed back over BLE).
 
 ## Playbook: onboarding multiple racks (e.g. 2–3 units in a shop)
 
-1. **Discover and inspect every nearby rack in one command:**
+1. **Discover and greet every nearby rack in one command (always do this first!):**
    ```sh
-   karbolabs-cli scan --probe --json
+   karbolabs-cli greet --json
    ```
-   Returns each unit's `address`, `serial` (e.g. `SG-0ABF3E`), `custom_name`, `fw`, `present_count`, `total`, and `missing`.
+   Sweeps a synchronized light + arpeggio wave across all nearby racks (`1 → 2 → 3`) and returns each unit's `order`, `address`, `serial` (e.g. `SG-0ABF3E`), `name`, `fw`, `caps`, `present_count`, `total`, and `missing`. *(If you ever need a silent discovery without lights/sound, use `karbolabs-cli scan --probe --json`.)*
 
 2. **Physically identify which rack is which:**
    ```sh

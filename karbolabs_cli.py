@@ -30,7 +30,7 @@ from typing import Any
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "SERVICE_UUID",
@@ -640,6 +640,86 @@ async def cmd_scan(args: argparse.Namespace) -> None:
     else:
         for d in devices:
             print(f"{d.rssi:4d} dBm  {d.address[:8]}  {d.name:<22}  {d.product}")
+
+
+GREET_SWEEP_MS = 480
+
+
+async def cmd_greet(args: argparse.Namespace) -> None:
+    """Discover all nearby racks, read their identity/state, and sweep a
+    synchronized aurora light + rising pentatonic arpeggio wave across them."""
+    targets = await resolve_targets(args.device, all_devices=(args.device is None), scan_timeout=args.scan_timeout)
+
+    links: list[KarboLink] = []
+    entries: list[dict[str, Any]] = []
+    try:
+        async def open_and_read(dev: ScannedDevice) -> tuple[KarboLink, dict[str, Any]]:
+            link = KarboLink(dev)
+            await link.connect()
+            hello = await link.call("hello")
+            state = await link.call("state.get")
+            labels = socket_labels_from_hello(hello)
+            decoded = decode_sockets(int(state.get("present", 0)), labels)
+            return link, {
+                "address": dev.address,
+                "rssi": dev.rssi,
+                "serial": hello.get("serial"),
+                "name": hello.get("name") or dev.name,
+                "model": hello.get("model") or dev.product,
+                "fw": hello.get("fw"),
+                "fwBuild": hello.get("fwBuild"),
+                "caps": hello.get("caps") or [],
+                "calibration": state.get("calibration"),
+                "present_count": decoded["present_count"],
+                "total": decoded["total"],
+                "missing": decoded["missing"],
+                "mask": decoded["mask"],
+            }
+
+        opened = await asyncio.gather(*(open_and_read(t) for t in targets))
+        # Deterministic wave order: named units alphabetically (e.g. Bay 1, Bay 2, Bay 3),
+        # otherwise strongest RSSI first.
+        def sort_key(pair: tuple[KarboLink, dict[str, Any]]) -> tuple[int, str, int]:
+            info = pair[1]
+            is_default = info["name"] == info["model"]
+            return (1 if is_default else 0, info["name"].lower(), -info["rssi"])
+
+        opened.sort(key=sort_key)
+        links = [p[0] for p in opened]
+        entries = [p[1] for p in opened]
+        count = len(links)
+
+        async def fire_one(idx: int, link: KarboLink, info: dict[str, Any]) -> None:
+            delay_ms = idx * GREET_SWEEP_MS
+            if "greet" in info["caps"]:
+                await link.call(
+                    "identify",
+                    {"wave": True, "index": idx, "count": count, "delayMs": delay_ms},
+                )
+            else:
+                if delay_ms:
+                    await asyncio.sleep(delay_ms / 1000.0)
+                await link.call("identify")
+
+        # Fire all racks concurrently so delayMs keeps millisecond sync across units.
+        await asyncio.gather(*(fire_one(i, l, e) for i, (l, e) in enumerate(zip(links, entries))))
+
+        for idx, info in enumerate(entries, start=1):
+            info["order"] = idx
+
+        if args.json:
+            out_json({"count": count, "wave": True, "devices": entries})
+        else:
+            plural = "rack" if count == 1 else "racks"
+            print(f"Greeted {count} {plural} in wave order:")
+            for info in entries:
+                missing = f"  missing: {', '.join(s + 'mm' for s in info['missing'])}" if info["missing"] else ""
+                print(
+                    f"  {info['order']}/{count}  {info['name']:<20}  {info['serial'] or '-':<10}  "
+                    f"fw {info['fw'] or '-':<8}  {info['present_count']}/{info['total']} home{missing}"
+                )
+    finally:
+        await asyncio.gather(*(l.close() for l in links), return_exceptions=True)
 
 
 async def cmd_info(args: argparse.Namespace) -> None:
@@ -1457,6 +1537,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan = sub.add_parser("scan", parents=[common], help="Discover nearby Karbo Labs BLE devices")
     p_scan.add_argument("--probe", action="store_true", help="Connect briefly to each unit to read serial, custom name, firmware, and socket status")
     p_scan.set_defaults(func=cmd_scan)
+
+    p_greet = sub.add_parser(
+        "greet",
+        aliases=["hi"],
+        parents=[common],
+        help="Discover all nearby racks and sweep a synchronized light + arpeggio greeting across them",
+    )
+    p_greet.set_defaults(func=cmd_greet)
 
     p_info = sub.add_parser("info", parents=[common], help="Show device identity, firmware, and socket summary")
     p_info.set_defaults(func=cmd_info)
