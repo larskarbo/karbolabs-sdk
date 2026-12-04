@@ -7,19 +7,17 @@ description: Control Karbo Labs hardware (Socket Guardian, Bit Guardian) over BL
 
 Use `karbolabs-cli` to inspect, configure, monitor, and flash nearby Karbo Labs BLE devices. Always pass `--json` when parsing output programmatically.
 
-## Install / run
+## Install
 
 ```sh
-uv tool install git+https://github.com/larskarbo/karbolabs-cli
-# or without installing:
-uvx --from git+https://github.com/larskarbo/karbolabs-cli karbolabs-cli <command>
+cargo install --git https://github.com/larskarbo/karbolabs-sdk karbolabs-cli
 ```
 
 ## Common tasks
 
 - **Discover devices:** `karbolabs-cli scan --json`
 - **Check device & sockets:** `karbolabs-cli info --json` or `karbolabs-cli status --json`
-- **Change settings (partial patch, safe with app):**
+- **Change settings (partial patch, safe with mobile app):**
   ```sh
   karbolabs-cli settings set --brightness 200 --celebration lightsaber --json
   karbolabs-cli settings set --pulse-style breathe --pulse-color "#FF3300" --json

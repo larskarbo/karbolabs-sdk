@@ -1,20 +1,25 @@
-# karbolabs-cli
+# karbolabs-sdk
 
-Open CLI and Python library for controlling [Karbo Labs](https://karbolabs.com) hardware (like **Socket Guardian**) over Bluetooth Low Energy — built for humans, scripts, shop integrations, and AI agents.
+Open developer & AI-agent SDK for [Karbo Labs](https://karbolabs.com) hardware (like **Socket Guardian**).
 
-Works on **macOS**, **Windows**, and **Linux** via [bleak](https://github.com/hbldh/bleak), speaking the open [Karbo Labs BLE Protocol v1](PROTOCOL.md).
+Includes:
+- **`karbolabs-cli`** (`cli/`) — single-binary Rust CLI speaking BLE directly on **macOS**, **Windows**, and **Linux** (zero Python / Node runtime needed)
+- **[PROTOCOL.md](PROTOCOL.md)** — open Karbo Labs BLE Protocol v1 spec (GATT + JSON-RPC + OTA)
+- **[SKILL.md](SKILL.md)** — ready-to-use agent skill for Claude Code, Codex, and Antigravity
 
-## Install
+## Install `karbolabs-cli`
 
 ```sh
-# Recommended (uv)
-uv tool install git+https://github.com/larskarbo/karbolabs-cli
+cargo install --git https://github.com/larskarbo/karbolabs-sdk karbolabs-cli
+```
 
-# Or run directly without installing
-uvx --from git+https://github.com/larskarbo/karbolabs-cli karbolabs-cli scan
+Or build from source:
 
-# Or pipx / pip
-pipx install git+https://github.com/larskarbo/karbolabs-cli
+```sh
+git clone https://github.com/larskarbo/karbolabs-sdk
+cd karbolabs-sdk/cli
+cargo build --release
+# binary: target/release/karbolabs-cli
 ```
 
 ## Quick start
@@ -23,7 +28,7 @@ pipx install git+https://github.com/larskarbo/karbolabs-cli
 # Find nearby Karbo Labs devices
 karbolabs-cli scan
 
-# Full device info + live socket status
+# Device identity, firmware, and live socket status
 karbolabs-cli info
 karbolabs-cli status
 karbolabs-cli status --strength
@@ -36,7 +41,7 @@ karbolabs-cli watch \
   --webhook https://tools.example.com/events \
   --header "Authorization: Bearer YOUR_TOKEN"
 
-# Configure lights, sounds, and missing-socket pulse (partial updates — never clobbers other settings)
+# Configure lights, sounds, and missing-socket pulse (partial updates — safe alongside the mobile app)
 karbolabs-cli settings get
 karbolabs-cli settings set --brightness 180 --idle rainbow --celebration lightsaber
 karbolabs-cli settings set --pulse-style heartbeat --pulse-color "#FF2200" --pulse-delay 5000
@@ -56,7 +61,7 @@ karbolabs-cli call settings.set '{"volume": 80}'
 
 ## Machine-readable output (scripts & AI agents)
 
-Pass `--json` on any command (before or after the subcommand) for clean JSON output, or NDJSON streaming on `watch`:
+Pass `--json` on any command (before or after the subcommand) for JSON output, or NDJSON streaming on `watch`:
 
 ```sh
 karbolabs-cli status --json
@@ -64,7 +69,7 @@ karbolabs-cli settings get --json
 karbolabs-cli watch --json
 ```
 
-Target a specific unit when multiple devices are in range with `-d` / `--device` (matches device name, product name, or BLE address prefix):
+Target a specific unit when multiple devices are in range with `-d` / `--device` (matches device name, product, or BLE address/ID prefix):
 
 ```sh
 karbolabs-cli status -d 19DE34B6
@@ -73,7 +78,7 @@ karbolabs-cli play identify --device "Workshop"
 
 ### Webhook payload format (`watch --webhook`)
 
-Every socket removal or return POSTs a JSON event:
+Every socket removal or return POSTs JSON:
 
 ```json
 {
@@ -107,10 +112,6 @@ Every socket removal or return POSTs a JSON event:
 | `reboot` | Restart the device |
 | `call <method> [json]` | Raw JSON-RPC escape hatch for any protocol method |
 | `test` | Run non-destructive protocol self-test against a real unit |
-
-## For AI agents
-
-See [SKILL.md](SKILL.md) for a concise agent skill file, and [PROTOCOL.md](PROTOCOL.md) for the complete BLE GATT + JSON-RPC specification.
 
 ## License
 
