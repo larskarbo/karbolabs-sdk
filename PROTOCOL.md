@@ -233,7 +233,7 @@ running. Measured from a Mac (bleak, MTU 247): 1.55 MB in 77 s, about 20 KiB/s.
 | `cal.wizard` | `{action}` | `{phase, step, total, socket}`. `action`: `start`, `next` (capture this step), `cancel` |
 
 - `present`: a 12-bit mask in physical order (bit 0 = 4 mm).
-- `strength`: 0–255 per position; ≥ 192 counts as present, ≤ 64 as missing.
+- `strength`: 0–255 per position; ≥ 95 counts as present, ≤ 40 as missing (fw 1.5.12+; earlier: ≥ 192 / ≤ 64).
 - `calibration`: `guided`, `defaults` or `none`.
 - Wizard phases: `empty` (remove every socket), `full` (insert every
   socket), `missing` (all present except `socket`), `done`. `step` runs 1–14.
