@@ -4,10 +4,10 @@ Open developer & AI-agent SDK for [Karbo Labs](https://karbolabs.com) hardware (
 
 Includes:
 - **[karbolabs_cli.py](karbolabs_cli.py)** — clean single-file Python BLE CLI & async library (`bleak` only, works on macOS, Windows, and Linux)
-- **[PROTOCOL.md](PROTOCOL.md)** — open Karbo Labs BLE Protocol v1 spec (GATT + JSON-RPC + OTA)
+- **[PROTOCOL.md](PROTOCOL.md)** — open Karbo Labs BLE Protocol v1 spec (GATT + JSON-RPC + Wi-Fi/Webhooks + OTA)
 - **[AGENTS.md](AGENTS.md)** & **[SKILL.md](SKILL.md)** — drop-in instructions for AI agents (Claude Code, Codex, Cursor, Antigravity)
 
-> **Using an AI agent?** Just point it at this repo and say *"use `karbolabs-cli` to find my Socket Guardians, configure them, and hook them up."* It will read `AGENTS.md` / `SKILL.md` and know what to do.
+> **Using an AI agent?** Point it at this repo and say *"use `karbolabs-cli` to find my Socket Guardians, connect them to Wi-Fi, configure sounds/lights, and hook up our webhook."* It will read `AGENTS.md` / `SKILL.md` and walk right through it.
 
 ## Quick start
 
@@ -27,16 +27,24 @@ pip install git+https://github.com/larskarbo/karbolabs-sdk
 ## Common usage
 
 ```sh
-# Find all nearby Karbo Labs devices (use --probe to read serial, custom name, fw, and socket status)
+# Find all nearby Karbo Labs devices (--probe reads serial, custom name, fw, and socket status)
 karbolabs-cli scan --probe
-
-# Inspect one unit or --all nearby units
-karbolabs-cli info --all
-karbolabs-cli status --all --strength
 
 # Physically blink + chime a rack, then give it a name
 karbolabs-cli play identify -d SG-0ABF3E
 karbolabs-cli settings set -d SG-0ABF3E --set-name "Bay 1"
+
+# Connect one or --all racks to 2.4 GHz Wi-Fi
+karbolabs-cli wifi scan
+karbolabs-cli wifi set --all --ssid "ShopWiFi" --password "SECRET"
+karbolabs-cli wifi status --all
+
+# Point racks directly at your HTTP/HTTPS webhook (no laptop needed afterward) and test live
+karbolabs-cli webhook set --all \
+  --url "https://tools.example.com/events" \
+  --auth "Bearer YOUR_TOKEN" \
+  --heartbeat 300
+karbolabs-cli webhook test --all
 
 # Configure lights, sounds, and missing-socket pulse (partial updates — safe alongside the mobile app)
 karbolabs-cli settings set --all --brightness 200 --idle rainbow --celebration lightsaber
@@ -46,13 +54,9 @@ karbolabs-cli settings set -d "Bay 1" --pulse-style heartbeat --pulse-color "#FF
 karbolabs-cli play celebrate mission-passed -d "Bay 1"
 karbolabs-cli play pulse --sockets 10,12 --ms 3000 -d "Bay 1"
 
-# Stream live socket events across all nearby racks (auto-reconnects)
+# Inspect socket status or stream live events over BLE
+karbolabs-cli status --all --strength
 karbolabs-cli watch --all
-
-# Forward socket remove/return events directly to your server (HTTP POST JSON)
-karbolabs-cli watch --all \
-  --webhook https://tools.example.com/events \
-  --header "Authorization: Bearer YOUR_TOKEN"
 
 # Flash firmware over BLE
 karbolabs-cli ota firmware.bin -d "Bay 1"
@@ -68,8 +72,9 @@ Pass `--json` on any command (before or after the subcommand) for JSON output, o
 
 ```sh
 karbolabs-cli scan --probe --json
+karbolabs-cli wifi status --all --json
+karbolabs-cli webhook status --all --json
 karbolabs-cli status --all --json
-karbolabs-cli watch --all --json
 ```
 
 Target devices with:
@@ -77,17 +82,18 @@ Target devices with:
 - `--all` to run across every nearby Karbo Labs unit concurrently
 - Omit both to pick the nearest (strongest RSSI) device
 
-### Webhook payload format (`watch --webhook`)
+### On-device webhook payload format
 
-Every socket removal or return POSTs JSON:
+Every socket removal or return POSTs JSON directly from the rack over Wi-Fi:
 
 ```json
 {
-  "timestamp": "2026-12-04T17:45:02Z",
   "event": "sockets",
   "serial": "SG-0ABF3E",
   "name": "Bay 1",
-  "address": "19DE34B6-...",
+  "product": "socket-guardian",
+  "fw": "1.5.12",
+  "uptime": 142,
   "changes": [
     { "index": 8, "socket": "10", "action": "removed", "present": false }
   ],
@@ -124,9 +130,11 @@ asyncio.run(main())
 | `scan [--probe]` | Discover nearby Karbo Labs BLE devices (`--probe` reads serial, custom name, firmware, and socket status) |
 | `info` | Show identity, firmware version, capabilities, and socket summary (`--all` supported) |
 | `status [--strength]` | Show present/missing sockets and optional 0–255 sensor strengths (`--all` supported) |
-| `watch [--all] [--live] [--webhook URL]` | Auto-reconnecting live socket stream & HTTP webhook bridge |
+| `wifi scan \| status \| set \| clear` | Scan 2.4 GHz Wi-Fi and configure on-device Wi-Fi credentials (`--all` supported) |
+| `webhook status \| set \| clear \| test` | Configure & test direct on-device HTTP/HTTPS webhooks (`--all` supported) |
 | `settings get \| set \| reset` | Read, partially update, or factory-reset device settings (`--all` supported) |
 | `play identify \| celebrate \| startup \| sound \| pulse` | Trigger LEDs, chimes, celebrations, or pulse previews (`--all` supported) |
+| `watch [--all] [--live] [--webhook URL]` | Live BLE socket stream (and optional BLE→HTTP bridge) |
 | `calibrate empty \| full \| pair \| wizard` | Run quick, 2-point, or 14-step guided sensor calibration |
 | `ota <firmware.bin>` | Flash firmware over BLE |
 | `reboot` | Restart the device (`--all` supported) |

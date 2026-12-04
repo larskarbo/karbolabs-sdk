@@ -30,7 +30,7 @@ from typing import Any
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "SERVICE_UUID",
@@ -1122,6 +1122,213 @@ async def cmd_reboot(args: argparse.Namespace) -> None:
             print(f"Rebooting {r['name']} ({r['serial']}).")
 
 
+def _format_wifi_human(name: str, serial: str, w: dict[str, Any]) -> str:
+    state = w.get("state", "off")
+    ssid = w.get("ssid") or ""
+    ip = w.get("ip") or ""
+    rssi = w.get("rssi", 0)
+    mac = w.get("mac") or "-"
+    err = w.get("lastError") or ""
+    if state == "connected":
+        return f"{name} ({serial}): connected to {ssid!r} — IP {ip} ({rssi} dBm, MAC {mac})"
+    if state == "connecting":
+        return f"{name} ({serial}): connecting to {ssid!r}... (MAC {mac})"
+    if state == "failed":
+        return f"{name} ({serial}): failed joining {ssid!r} ({err or 'unknown error'}, MAC {mac})"
+    return f"{name} ({serial}): Wi-Fi off (not configured, MAC {mac})"
+
+
+def _format_webhook_human(name: str, serial: str, wh: dict[str, Any]) -> str:
+    url = wh.get("url") or "(not set)"
+    state = "enabled" if wh.get("enabled") else "disabled"
+    auth = f"configured ({wh.get('headerName', 'Authorization')})" if wh.get("hasAuth") else "none"
+    hb = f"{wh['heartbeatSec']}s" if wh.get("heartbeatSec") else "off"
+    lines = [
+        f"{name} ({serial}) webhook [{state}]:",
+        f"  url:         {url}",
+        f"  auth:        {auth}",
+        f"  tls verify:  {'off (insecure)' if wh.get('insecure') else 'on'}",
+        f"  heartbeat:   {hb}",
+        f"  deliveries:  {wh.get('sentCount', 0)} ok, {wh.get('failCount', 0)} failed (last HTTP {wh.get('lastStatus', 0)})",
+    ]
+    if wh.get("lastError"):
+        lines.append(f"  last error:  {wh['lastError']}")
+    return "\n".join(lines)
+
+
+async def cmd_wifi(args: argparse.Namespace) -> None:
+    if args.wifi_cmd == "scan":
+        targets = await resolve_targets(args.device, False, args.scan_timeout)
+        async with KarboLink(targets[0]) as link:
+            hello = await link.call("hello")
+            res = await link.call("wifi.scan", timeout=20.0)
+            nets = res.get("networks", [])
+            if args.json:
+                out_json({"serial": hello.get("serial"), "name": hello.get("name"), "networks": nets})
+            elif not nets:
+                print("No 2.4 GHz Wi-Fi networks found.")
+            else:
+                print(f"2.4 GHz networks seen by {hello.get('name')} ({hello.get('serial')}):")
+                for n in nets:
+                    sec = "WPA" if n.get("secure") else "OPEN"
+                    print(f"  {int(n.get('rssi', 0)):4d} dBm  ch {int(n.get('channel', 0)):2d}  {sec:<4}  {n.get('ssid', '')}")
+        return
+
+    targets = await resolve_targets(args.device, args.all, args.scan_timeout)
+
+    if args.wifi_cmd in ("status", "get"):
+        async def fetch(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wifi = await link.call("wifi.get")
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "wifi": wifi}
+
+        results = await asyncio.gather(*(fetch(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["wifi"])
+        else:
+            for r in results:
+                print(_format_wifi_human(r["name"], r["serial"], r["wifi"]))
+        return
+
+    if args.wifi_cmd == "clear":
+        async def do_clear(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wifi = await link.call("wifi.clear")
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "wifi": wifi}
+
+        results = await asyncio.gather(*(do_clear(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["wifi"])
+        else:
+            for r in results:
+                print(_format_wifi_human(r["name"], r["serial"], r["wifi"]))
+        return
+
+    if args.wifi_cmd == "set":
+        params: dict[str, Any] = {"ssid": args.ssid}
+        if args.password is not None:
+            params["password"] = args.password
+
+        async def do_set(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wifi = await link.call("wifi.set", params)
+                if not args.no_wait:
+                    deadline = time.monotonic() + float(args.wait_timeout)
+                    while wifi.get("state") == "connecting" and time.monotonic() < deadline:
+                        try:
+                            ev = await asyncio.wait_for(
+                                link.events.get(),
+                                timeout=min(1.0, max(0.05, deadline - time.monotonic())),
+                            )
+                            if ev.get("ev") == "wifi":
+                                wifi = await link.call("wifi.get")
+                        except asyncio.TimeoutError:
+                            wifi = await link.call("wifi.get")
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "wifi": wifi}
+
+        results = await asyncio.gather(*(do_set(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["wifi"])
+        else:
+            for r in results:
+                print(_format_wifi_human(r["name"], r["serial"], r["wifi"]))
+        if not args.no_wait and any(r["wifi"].get("state") != "connected" for r in results):
+            raise SystemExit(1)
+
+
+async def cmd_webhook(args: argparse.Namespace) -> None:
+    targets = await resolve_targets(args.device, args.all, args.scan_timeout)
+
+    if args.webhook_cmd in ("status", "get"):
+        async def fetch(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wh = await link.call("webhook.get")
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "webhook": wh}
+
+        results = await asyncio.gather(*(fetch(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["webhook"])
+        else:
+            for idx, r in enumerate(results):
+                if idx:
+                    print()
+                print(_format_webhook_human(r["name"], r["serial"], r["webhook"]))
+        return
+
+    if args.webhook_cmd == "clear":
+        async def do_clear(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wh = await link.call("webhook.set", {"url": "", "auth": "", "enabled": False})
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "webhook": wh}
+
+        results = await asyncio.gather(*(do_clear(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["webhook"])
+        else:
+            for idx, r in enumerate(results):
+                if idx:
+                    print()
+                print(_format_webhook_human(r["name"], r["serial"], r["webhook"]))
+        return
+
+    if args.webhook_cmd == "set":
+        patch: dict[str, Any] = {}
+        if args.url is not None:
+            patch["url"] = args.url
+        if args.auth is not None:
+            patch["auth"] = args.auth
+        if args.header_name is not None:
+            patch["headerName"] = args.header_name
+        if args.enabled is not None:
+            patch["enabled"] = parse_bool(args.enabled)
+        if args.insecure is not None:
+            patch["insecure"] = parse_bool(args.insecure)
+        if args.heartbeat is not None:
+            patch["heartbeatSec"] = args.heartbeat
+        if not patch:
+            raise ValueError("no webhook fields specified; pass --url, --auth, --enabled, --header-name, --insecure, or --heartbeat")
+
+        async def do_set(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                wh = await link.call("webhook.set", patch)
+                return {"serial": hello.get("serial"), "name": hello.get("name"), "webhook": wh}
+
+        results = await asyncio.gather(*(do_set(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0]["webhook"])
+        else:
+            for idx, r in enumerate(results):
+                if idx:
+                    print()
+                print(_format_webhook_human(r["name"], r["serial"], r["webhook"]))
+        return
+
+    if args.webhook_cmd == "test":
+        async def do_test(dev: ScannedDevice) -> dict[str, Any]:
+            async with KarboLink(dev) as link:
+                hello = await link.call("hello")
+                res = await link.call("webhook.test", timeout=20.0)
+                return {"serial": hello.get("serial"), "name": hello.get("name"), **res}
+
+        results = await asyncio.gather(*(do_test(t) for t in targets))
+        if args.json:
+            out_json(results if args.all else results[0])
+        else:
+            for r in results:
+                if r.get("ok"):
+                    print(f"{r['name']} ({r['serial']}): webhook OK — HTTP {r.get('status')} ({r.get('latencyMs')} ms)")
+                else:
+                    print(f"{r['name']} ({r['serial']}): webhook FAILED — {r.get('error')} (HTTP {r.get('status')}, {r.get('latencyMs')} ms)")
+        if any(not r.get("ok") for r in results):
+            raise SystemExit(1)
+
+
 async def cmd_call(args: argparse.Namespace) -> None:
     params = json.loads(args.params) if args.params else None
     targets = await resolve_targets(args.device, False, args.scan_timeout)
@@ -1333,6 +1540,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_ota = sub.add_parser("ota", parents=[common], help="Flash a firmware .bin image over BLE")
     p_ota.add_argument("file", help="Path to firmware.bin")
     p_ota.set_defaults(func=cmd_ota)
+
+    p_wifi = sub.add_parser("wifi", parents=[common], help="Configure on-device Wi-Fi (scan, status, set, clear)")
+    w_sub = p_wifi.add_subparsers(dest="wifi_cmd", required=True)
+    w_sub.add_parser("scan", parents=[common], help="Scan nearby 2.4 GHz Wi-Fi networks using the device").set_defaults(func=cmd_wifi)
+    w_sub.add_parser("status", aliases=["get"], parents=[common], help="Show Wi-Fi connection status and IP").set_defaults(func=cmd_wifi)
+    p_wset = w_sub.add_parser("set", parents=[common], help="Save Wi-Fi credentials on the device and connect")
+    p_wset.add_argument("--ssid", required=True, help="2.4 GHz Wi-Fi network name (1-32 bytes)")
+    p_wset.add_argument("--password", default="", help="Wi-Fi password (omit or empty for open network)")
+    p_wset.add_argument("--no-wait", action="store_true", help="Return immediately without waiting for IP")
+    p_wset.add_argument("--wait-timeout", type=float, default=18.0, help="Seconds to wait for connection (default: 18)")
+    p_wset.set_defaults(func=cmd_wifi)
+    w_sub.add_parser("clear", parents=[common], help="Forget Wi-Fi credentials and power off Wi-Fi radio").set_defaults(func=cmd_wifi)
+
+    p_wh = sub.add_parser("webhook", parents=[common], help="Configure on-device HTTP/HTTPS webhooks (status, set, clear, test)")
+    wh_sub = p_wh.add_subparsers(dest="webhook_cmd", required=True)
+    wh_sub.add_parser("status", aliases=["get"], parents=[common], help="Show on-device webhook config and delivery stats").set_defaults(func=cmd_webhook)
+    p_whset = wh_sub.add_parser("set", parents=[common], help="Configure on-device HTTP/HTTPS webhook (partial patch)")
+    p_whset.add_argument("--url", help="Destination http:// or https:// URL (max 256 bytes)")
+    p_whset.add_argument("--auth", help="Auth header value (e.g. 'Bearer YOUR_TOKEN'; empty string clears)")
+    p_whset.add_argument("--header-name", help="Auth header name (default: Authorization, e.g. X-API-Key)")
+    p_whset.add_argument("--enabled", help="Enable/disable webhook (on/off)")
+    p_whset.add_argument("--insecure", help="Skip TLS cert verification for self-signed HTTPS (on/off)")
+    p_whset.add_argument("--heartbeat", type=int, help="Periodic heartbeat interval in seconds (0=off, or 30-86400)")
+    p_whset.set_defaults(func=cmd_webhook)
+    wh_sub.add_parser("clear", parents=[common], help="Clear and disable the on-device webhook").set_defaults(func=cmd_webhook)
+    wh_sub.add_parser("test", parents=[common], help="Have the device POST a test event over Wi-Fi right now").set_defaults(func=cmd_webhook)
 
     p_reb = sub.add_parser("reboot", parents=[common], help="Restart the device")
     p_reb.set_defaults(func=cmd_reboot)

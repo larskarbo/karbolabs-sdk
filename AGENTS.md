@@ -2,6 +2,8 @@
 
 This repository (`larskarbo/karbolabs-sdk`) is the open developer & AI-agent SDK for [Karbo Labs](https://karbolabs.com) hardware — starting with **Socket Guardian** (smart 12-slot metric socket rack: 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10, 11, 12, 13 mm).
 
+`karbolabs-cli` is designed primarily to **discover, identify, and configure** racks over BLE (naming, Wi-Fi, webhooks, lights, sounds, calibration, OTA). Once Wi-Fi and a webhook are configured on a rack, the rack POSTs live socket events directly to your server over Wi-Fi — no laptop or phone required.
+
 Everything here is intentionally tiny and readable so you can either run `karbolabs-cli` directly or read [karbolabs_cli.py](karbolabs_cli.py) + [PROTOCOL.md](PROTOCOL.md) and build your own integration in minutes.
 
 ## Quick install / run
@@ -17,16 +19,17 @@ uv tool install git+https://github.com/larskarbo/karbolabs-sdk
 # (without uv: pip install git+https://github.com/larskarbo/karbolabs-sdk)
 ```
 
-Always pass `--json` when parsing output programmatically (works before or after any subcommand).
+Always pass `--json` when parsing output programmatically (global flags `-d`, `--all`, `--json`, `--scan-timeout` work before or after any subcommand).
 
 ## Good to know up front
 
-- **Transport:** Socket Guardian currently speaks **BLE** (up to 3 simultaneous connections, so this CLI works side-by-side with the iOS/Android app without disconnecting it).
-- **Wi-Fi / cloud webhooks:** Stock firmware (`fw 1.5.x`) does **not** have on-device Wi-Fi configuration yet (direct on-device Wi-Fi webhooks are planned for a future firmware update). To push real-time socket events to an HTTP server *today* (e.g. from a shop PC, Mac, or Raspberry Pi), run `karbolabs-cli watch --all --webhook https://...` — it auto-reconnects if a rack loses power.
+- **BLE for setup, Wi-Fi for production:** Up to 3 BLE apps/CLIs can connect at once (safe alongside the iOS/Android Karbo Labs app). Once you configure Wi-Fi + webhook on the rack, it connects to 2.4 GHz Wi-Fi on its own and POSTs directly to your HTTPS/HTTP endpoint with zero cloud middleman.
+- **2.4 GHz Wi-Fi only:** Socket Guardian uses an ESP32-C3 (2.4 GHz Wi-Fi only — 5 GHz-only SSIDs won't appear in `wifi scan`).
 - **BLE names:** Every rack advertises the generic BLE name `"Socket Guardian"` (never the user's custom name). Always start with `scan --probe --json` to read each unit's real `serial`, custom `name`, firmware version, and socket status.
-- **Safe partial updates:** `settings set` only patches the fields you pass and never overwrites unrelated settings.
+- **Capabilities check:** `info --json` reports `hello.caps` (look for `"wifi"` and `"webhook"` on fw 1.5.12+). If an older rack doesn't have `"wifi"` yet, you can still stream events over BLE via `karbolabs-cli watch --all --webhook ...` or update firmware with `karbolabs-cli ota`.
+- **Safe partial updates:** `settings set` and `webhook set` only patch the fields you pass and never clobber unrelated settings. Passwords and webhook auth tokens are write-only (never echoed back over BLE).
 
-## Playbook: setting up multiple racks (e.g. 2–3 units)
+## Playbook: onboarding multiple racks (e.g. 2–3 units in a shop)
 
 1. **Discover and inspect every nearby rack in one command:**
    ```sh
@@ -38,7 +41,7 @@ Always pass `--json` when parsing output programmatically (works before or after
    ```sh
    karbolabs-cli play identify -d SG-0ABF3E
    ```
-   Flashes the LEDs and plays a soft 3-note chime on that specific rack so the user can tell you which unit is which.
+   Flashes the LEDs and plays a soft 3-note chime on that rack so the user can tell you which physical unit is Bay 1 / Bench / etc.
 
 3. **Name each rack individually:**
    ```sh
@@ -47,7 +50,33 @@ Always pass `--json` when parsing output programmatically (works before or after
    ```
    Once named, you can target any rack by custom name (`-d "Bay 1"`), serial (`-d SG-0ABF3E`), or BLE address prefix (`-d 19DE34B6`).
 
-4. **Configure LEDs, sounds, celebrations, and missing-socket pulse** (on one rack with `-d`, or all nearby racks at once with `--all`):
+4. **Connect all racks to shop Wi-Fi (2.4 GHz):**
+   ```sh
+   # Optional: see which 2.4 GHz SSIDs the rack can hear
+   karbolabs-cli wifi scan --json
+
+   # Connect all nearby racks at once (waits for IP and reports RSSI)
+   karbolabs-cli wifi set --all --ssid "ShopWiFi" --password "SECRET" --json
+
+   # Check Wi-Fi status & MAC addresses anytime
+   karbolabs-cli wifi status --all --json
+   ```
+
+5. **Configure the on-device HTTP/HTTPS webhook and verify end-to-end:**
+   ```sh
+   # Point all racks directly at your server (supports HTTPS with built-in Mozilla root CAs)
+   karbolabs-cli webhook set --all \
+     --url "https://tools.example.com/api/socket-guardian" \
+     --auth "Bearer YOUR_TOKEN" \
+     --heartbeat 300 \
+     --json
+
+   # Have each rack itself POST a live "test" event over Wi-Fi right now
+   karbolabs-cli webhook test --all --json
+   ```
+   *(Tip: pass `--header-name "X-API-Key"` if your server uses a custom auth header instead of `Authorization`, or `--insecure on` for self-signed dev HTTPS endpoints.)*
+
+6. **Configure LEDs, sounds, celebrations, and missing-socket pulse** (one rack with `-d`, or all at once with `--all`):
    ```sh
    karbolabs-cli settings set --all \
      --brightness 200 \
@@ -63,28 +92,18 @@ Always pass `--json` when parsing output programmatically (works before or after
    karbolabs-cli play pulse --sockets 10,12 --ms 4000 -d "Bay 1"
    ```
 
-5. **Stream live socket events or bridge all racks to an HTTP webhook:**
-   ```sh
-   # NDJSON stream to stdout (all nearby racks)
-   karbolabs-cli watch --all --json
+## Exact webhook JSON payload (sent directly by each rack over Wi-Fi)
 
-   # Auto-reconnecting HTTP POST bridge for all nearby racks
-   karbolabs-cli watch --all \
-     --webhook https://your-server.example.com/events \
-     --header "Authorization: Bearer YOUR_TOKEN"
-   ```
-
-## Exact webhook payload (`watch --webhook`)
-
-Every socket removal or return POSTs JSON:
+Every POST has `Content-Type: application/json` and optional auth header:
 
 ```json
 {
-  "timestamp": "2026-12-04T17:45:02Z",
   "event": "sockets",
   "serial": "SG-0ABF3E",
   "name": "Bay 1",
-  "address": "19DE34B6-...",
+  "product": "socket-guardian",
+  "fw": "1.5.12",
+  "uptime": 142,
   "changes": [
     { "index": 8, "socket": "10", "action": "removed", "present": false }
   ],
@@ -95,6 +114,12 @@ Every socket removal or return POSTs JSON:
   "mask": 3839
 }
 ```
+
+Event types:
+- `"online"`: sent once when Wi-Fi connects (current ground-truth rack snapshot)
+- `"sockets"`: sent whenever any socket is removed or returned (150 ms debounce coalesces simultaneous grabs; automatic retries on transient failure + resync on reconnect)
+- `"heartbeat"`: periodic check-in if `--heartbeat <sec>` is set (`30–86400`)
+- `"test"`: triggered by `karbolabs-cli webhook test`
 
 ## Available settings & enum values
 
@@ -113,12 +138,13 @@ Every socket removal or return POSTs JSON:
 
 ## Embedding in Python or other languages
 
-- **Python:** `karbolabs_cli.py` is a clean single-file reference client — import `KarboLink` and `scan_devices` directly, or copy the ~80-line `KarboLink` class into your own service.
-- **Any other language:** [PROTOCOL.md](PROTOCOL.md) specifies the complete GATT + newline-delimited JSON-RPC + OTA protocol.
+- **Python:** `karbolabs_cli.py` is a clean single-file reference client — import `KarboLink` and `scan_devices` directly, or copy `KarboLink` into your own service.
+- **Any other language:** [PROTOCOL.md](PROTOCOL.md) specifies the complete GATT + newline-delimited JSON-RPC + Wi-Fi/Webhook + OTA protocol.
 - **Raw RPC escape hatch:** `karbolabs-cli call <method> '[json]'` calls any current or future protocol method directly.
 
 ## Troubleshooting
 
 - **macOS:** The terminal / IDE running `karbolabs-cli` needs Bluetooth permission (*System Settings → Privacy & Security → Bluetooth*).
-- **No devices found:** Check USB-C power on the rack, try `--scan-timeout 8`, and confirm fewer than 3 apps are already connected to that rack.
-- **Calibration:** If a slot misreads after moving to a new surface, run `karbolabs-cli calibrate empty` (with all sockets out) or `karbolabs-cli calibrate full` (all sockets in), or 2-point with `calibrate pair full`/`empty`.
+- **Wi-Fi won't join:** Make sure the SSID is **2.4 GHz** (not 5 GHz-only) — verify with `karbolabs-cli wifi scan`. Check `lastError` in `karbolabs-cli wifi status --json`.
+- **Webhook fails:** Run `karbolabs-cli webhook test --json` to see the exact HTTP status or TLS/network error, and `karbolabs-cli webhook status --json` for cumulative `sentCount` / `failCount` / `lastError`.
+- **Calibration:** If a slot misreads after moving to a new surface, run `karbolabs-cli calibrate empty` (all sockets out) or `karbolabs-cli calibrate full` (all sockets in), or 2-point with `calibrate pair full`/`empty`.

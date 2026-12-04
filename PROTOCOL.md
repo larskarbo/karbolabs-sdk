@@ -106,7 +106,50 @@ stops advertising while it is connected.
 slider moves) and writes them to flash 1.5 s after the last change, so apps
 send every slider tick without wearing out the flash.
 
-`caps` lists optional features: `identify`, `ota`, `sound`, `leds`.
+`caps` lists optional features: `identify`, `ota`, `sound`, `leds`, `wifi`, `webhook`.
+
+### Wi-Fi & HTTP webhooks (fw 1.5.12+, `caps` includes `wifi`, `webhook`)
+
+Configured over BLE, stored in NVS (kept across `reset` and firmware updates). When no Wi-Fi SSID is configured, the Wi-Fi radio stays completely off so idle power and RAM are unchanged.
+
+| Method | Params | Result |
+|---|---|---|
+| `wifi.scan` | – | `{networks: [{ssid, rssi, channel, secure}]}`. Scans 2.4 GHz networks (deduplicated by SSID, strongest first, max 16); takes ~2–3 s |
+| `wifi.get` | – | `{configured, ssid, hasPassword, connected, state, ip, rssi, mac, lastError}` |
+| `wifi.set` | `{ssid, password?}` | Saves credentials and connects in the background; returns `wifi.get`. `ssid`: 1–32 bytes; `password`: 0–64 bytes (empty = open). Password is never echoed back |
+| `wifi.clear` | – | Clears saved credentials, disconnects, powers off Wi-Fi; returns `wifi.get` |
+| `webhook.get` | – | `{enabled, url, hasAuth, headerName, insecure, heartbeatSec, lastStatus, lastOkMs, lastError, sentCount, failCount}` |
+| `webhook.set` | partial `{url?, enabled?, auth?, headerName?, insecure?, heartbeatSec?}` | Updates webhook config and returns `webhook.get`. Setting a non-empty `url` enables the webhook unless `enabled: false` is passed. `auth` is write-only (`""` clears it); `headerName` defaults to `"Authorization"`; `heartbeatSec` is `0` (off) or `30–86400` |
+| `webhook.test` | – | Sends one `"test"` POST immediately over Wi-Fi and returns `{ok, status, error, latencyMs}` |
+
+- `wifi.get.state` is `"off"`, `"connecting"`, `"connected"`, or `"failed"`.
+- Event: `{"ev":"wifi","state":"connected","ssid":"...","ip":"192.168.1.42","rssi":-52,"lastError":""}` is broadcast on BLE whenever Wi-Fi state changes.
+- When Wi-Fi connects and a webhook is enabled (`url` non-empty and `enabled: true`), the device POSTs JSON (`Content-Type: application/json`) asynchronously from a background task:
+  - `"event": "online"` once after Wi-Fi connects (current rack snapshot)
+  - `"event": "sockets"` whenever any socket is removed or returned (150 ms debounce coalesces simultaneous grabs; retries up to 3× on transient failure and resyncs on reconnect)
+  - `"event": "heartbeat"` every `heartbeatSec` seconds (if enabled)
+  - `"event": "test"` when triggered by `webhook.test`
+
+Webhook POST body:
+
+```json
+{
+  "event": "sockets",
+  "serial": "SG-0ABF3E",
+  "name": "Bay 1",
+  "product": "socket-guardian",
+  "fw": "1.5.12",
+  "uptime": 142,
+  "changes": [
+    {"index": 8, "socket": "10", "action": "removed", "present": false}
+  ],
+  "present_count": 11,
+  "total": 12,
+  "present": ["4", "4.5", "5", "5.5", "6", "7", "8", "9", "11", "12", "13"],
+  "missing": ["10"],
+  "mask": 3839
+}
+```
 
 ### Firmware update
 
