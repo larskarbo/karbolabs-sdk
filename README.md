@@ -1,5 +1,7 @@
 # karbolabs-sdk
 
+![Socket Guardian CAD render](assets/socket-guardian.png)
+
 Open developer & AI-agent SDK for [Karbo Labs](https://karbolabs.com) hardware (starting with **Socket Guardian**).
 
 Includes:
