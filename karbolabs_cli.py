@@ -30,7 +30,7 @@ from typing import Any
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "SERVICE_UUID",
@@ -676,7 +676,18 @@ async def cmd_greet(args: argparse.Namespace) -> None:
                 "mask": decoded["mask"],
             }
 
-        opened = await asyncio.gather(*(open_and_read(t) for t in targets))
+        results = await asyncio.gather(*(open_and_read(t) for t in targets), return_exceptions=True)
+        opened: list[tuple[KarboLink, dict[str, Any]]] = []
+        failed: list[dict[str, Any]] = []
+        for dev, res in zip(targets, results):
+            if isinstance(res, BaseException):
+                failed.append({"address": dev.address, "name": dev.name, "error": str(res)})
+            else:
+                opened.append(res)
+                links.append(res[0])
+        if not opened:
+            first_err = failed[0]["error"] if failed else "no devices responded"
+            raise RuntimeError(f"failed connecting to nearby racks: {first_err}")
         # Deterministic wave order: named units alphabetically (e.g. Bay 1, Bay 2, Bay 3),
         # otherwise strongest RSSI first.
         def sort_key(pair: tuple[KarboLink, dict[str, Any]]) -> tuple[int, str, int]:
@@ -708,7 +719,10 @@ async def cmd_greet(args: argparse.Namespace) -> None:
             info["order"] = idx
 
         if args.json:
-            out_json({"count": count, "wave": True, "devices": entries})
+            payload: dict[str, Any] = {"count": count, "wave": True, "devices": entries}
+            if failed:
+                payload["failed"] = failed
+            out_json(payload)
         else:
             plural = "rack" if count == 1 else "racks"
             print(f"Greeted {count} {plural} in wave order:")
@@ -718,6 +732,8 @@ async def cmd_greet(args: argparse.Namespace) -> None:
                     f"  {info['order']}/{count}  {info['name']:<20}  {info['serial'] or '-':<10}  "
                     f"fw {info['fw'] or '-':<8}  {info['present_count']}/{info['total']} home{missing}"
                 )
+            for err in failed:
+                print(f"  skipped {err['address'][:8]} ({err['name']}): {err['error']}", file=sys.stderr)
     finally:
         await asyncio.gather(*(l.close() for l in links), return_exceptions=True)
 
@@ -1177,7 +1193,12 @@ async def cmd_ota(args: argparse.Namespace) -> None:
                 print(f"\r{pct:3d}%  {acked}/{len(image)} bytes  {rate:5.1f} KiB/s", end="", flush=True)
         if not args.json:
             print()
-        await link.call("ota.end", timeout=30.0)
+        try:
+            await link.call("ota.end", timeout=30.0)
+        except ConnectionError:
+            # A rejected image returns an RPC error while staying connected;
+            # a sudden disconnect right after ota.end means the device rebooted into it.
+            pass
         elapsed = round(time.monotonic() - started, 1)
         if args.json:
             out_json({"ok": True, "serial": info.get("serial"), "bytes": len(image), "md5": md5, "seconds": elapsed})
@@ -1343,7 +1364,17 @@ async def cmd_webhook(args: argparse.Namespace) -> None:
         async def do_clear(dev: ScannedDevice) -> dict[str, Any]:
             async with KarboLink(dev) as link:
                 hello = await link.call("hello")
-                wh = await link.call("webhook.set", {"url": "", "auth": "", "enabled": False})
+                wh = await link.call(
+                    "webhook.set",
+                    {
+                        "url": "",
+                        "auth": "",
+                        "headerName": "Authorization",
+                        "enabled": False,
+                        "insecure": False,
+                        "heartbeatSec": 0,
+                    },
+                )
                 return {"serial": hello.get("serial"), "name": hello.get("name"), "webhook": wh}
 
         results = await asyncio.gather(*(do_clear(t) for t in targets))
