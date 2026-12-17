@@ -143,6 +143,25 @@ Event types:
 - **Any other language:** [PROTOCOL.md](PROTOCOL.md) specifies the complete GATT + newline-delimited JSON-RPC + Wi-Fi/Webhook + OTA protocol.
 - **Raw RPC escape hatch:** `karbolabs-cli call <method> '[json]'` calls any current or future protocol method directly.
 
+## Custom firmware (open source in this repo)
+
+The complete Socket Guardian ESP32-C3 firmware source is in `firmware/socket-guardian/socket-organizer/` with `sketch.yaml` pinning `esp32:esp32 (3.3.7)` and all required libraries (`Adafruit NeoPixel`, `NimBLE-Arduino`, `ArduinoJson`).
+
+Build and flash over BLE (no USB cable needed):
+```sh
+arduino-cli compile --output-dir build firmware/socket-guardian/socket-organizer
+karbolabs-cli ota build/socket-organizer.ino.bin -d "Bay 1"
+```
+
+Key files when customizing:
+- `socket-organizer.ino`: main loop, LDC1614 sensing/calibration, LED animations (`drawCompletionWave`, `drawTwinkle`, `drawFireworks`, `drawFanfare`, `drawMissionPassed`, `drawPowerCell`, `drawLightsaber`), and I2S audio playback (`playProgmemAdpcm16k`, `playDefaultPlace`, `playTack`).
+- `custom_celebrations_pcm.h`: celebration audio clips encoded as **16 kHz mono 4-bit IMA-ADPCM** (high-pass around 400 Hz and keep peaks clean so the 1511 micro speaker does not distort).
+- `place_pcm.h` / `tack_pcm.h`: raw signed 16-bit LE PCM (`24 kHz` mono for place, `48 kHz` mono for tack).
+- `startup_themes.h`: synthesized power-on chimes and multi-rack `greet` arpeggio.
+- `karbo_ble.h` / `karbo_net.h`: BLE GATT JSON-RPC, BLE OTA, Wi-Fi STA, and HTTPS webhooks. Keep BLE + OTA intact so you can keep updating wirelessly, and watch ESP32-C3 heap (keep large assets `PROGMEM` in flash so 4096-bit RSA TLS handshakes stay comfortable).
+
+Recovery if a custom build breaks BLE: plug in USB-C and run `arduino-cli upload -p <serial-port> firmware/socket-guardian/socket-organizer` (hold BOOT while plugging in if needed), or flash a stock `.bin` from GitHub Releases.
+
 ## Troubleshooting
 
 - **macOS:** The terminal / IDE running `karbolabs-cli` needs Bluetooth permission (*System Settings → Privacy & Security → Bluetooth*).

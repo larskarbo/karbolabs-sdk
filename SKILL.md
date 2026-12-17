@@ -70,6 +70,7 @@ karbolabs-cli settings set --all --brightness 200 --celebration lightsaber --pul
 - **Live BLE stream (optional fallback without Wi-Fi):** `karbolabs-cli watch --all --json` (also supports `--webhook URL`)
 - **Calibrate:** `karbolabs-cli calibrate empty | full | pair full|empty | wizard`
 - **OTA firmware update over BLE:** `karbolabs-cli ota firmware.bin -d "Bay 1"`
+- **Custom firmware:** Full ESP32-C3 source lives in `firmware/socket-guardian/socket-organizer/` (compile with `arduino-cli compile --output-dir build firmware/socket-guardian/socket-organizer`, then flash over BLE with `karbolabs-cli ota build/socket-organizer.ino.bin`).
 - **Raw JSON-RPC escape hatch (any method in PROTOCOL.md):** `karbolabs-cli call <method> '[json]'`
 
 ## Targeting devices

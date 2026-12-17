@@ -6,6 +6,7 @@ Open developer & AI-agent SDK for [Karbo Labs](https://karbolabs.com) hardware (
 
 Includes:
 - **[karbolabs_cli.py](karbolabs_cli.py)** — clean single-file Python BLE CLI & async library (`bleak` only, works on macOS, Windows, and Linux)
+- **[firmware/socket-guardian/socket-organizer/](firmware/socket-guardian/socket-organizer/)**: open-source Socket Guardian ESP32-C3 firmware (Arduino CLI + BLE OTA ready)
 - **[PROTOCOL.md](PROTOCOL.md)** — open Karbo Labs BLE Protocol v1 spec (GATT + JSON-RPC + Wi-Fi/Webhooks + OTA)
 - **[AGENTS.md](AGENTS.md)** & **[SKILL.md](SKILL.md)** — drop-in instructions for AI agents (Claude Code, Codex, Cursor, Antigravity)
 
@@ -146,6 +147,21 @@ asyncio.run(main())
 | `reboot` | Restart the device (`--all` supported) |
 | `call <method> [json]` | Raw JSON-RPC escape hatch for any protocol method |
 | `test` | Run non-destructive protocol self-test against a real unit |
+
+## Custom firmware (build & flash over BLE)
+
+The full Socket Guardian ESP32-C3 firmware lives in `firmware/socket-guardian/socket-organizer/`. `sketch.yaml` pins the exact ESP32 core (`3.3.7`) and libraries, so you can customize sounds, LED animations, or behavior and flash straight over Bluetooth with zero cables:
+
+```sh
+# 1. Install arduino-cli (macOS: brew install arduino-cli) and compile
+arduino-cli compile --output-dir build firmware/socket-guardian/socket-organizer
+
+# 2. Flash your custom build over BLE (~80 seconds, no USB cable needed)
+karbolabs-cli ota build/socket-organizer.ino.bin -d "Bay 1"
+```
+
+- **Custom sounds:** `place_pcm.h` is 24 kHz mono signed 16-bit LE PCM, `tack_pcm.h` is 48 kHz mono signed 16-bit LE PCM, and `custom_celebrations_pcm.h` holds 16 kHz mono 4-bit IMA-ADPCM clips (high-pass around 400 Hz for the tiny 1511 micro speaker).
+- **Recovery:** If a custom build breaks BLE or boot-loops, plug in USB-C and flash over serial (`arduino-cli upload -p <port> firmware/socket-guardian/socket-organizer`) or flash a stock release `.bin` from [Releases](https://github.com/larskarbo/karbolabs-sdk/releases).
 
 ## License
 

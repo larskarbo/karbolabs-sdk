@@ -1,0 +1,11 @@
+default_profile: usb
+
+profiles:
+  usb:
+    fqbn: esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs
+    platforms:
+      - platform: esp32:esp32 (3.3.7)
+    libraries:
+      - Adafruit NeoPixel (1.15.5)
+      - NimBLE-Arduino (2.5.2)
+      - ArduinoJson (7.4.2)
